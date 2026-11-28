@@ -4,6 +4,8 @@ A **16 KiB direct-mapped, write-back, write-allocate cache** written in SystemVe
 
 The design follows the cache controller described in *Computer Organization and Design, RISC-V Edition* (Patterson & Hennessy), Chapter 5.
 
+> **Next milestone, done: this cache in silicon.** Resized to 1 KiB and attached to my [RV32I pipelined core](https://github.com/Ajeeth93/riscv32i-5stage-pipelined-cpu), it was taken from RTL to a signed-off 45 nm layout with the Cadence flow in **[riscv32i-cache-asic-45nm](https://github.com/Ajeeth93/riscv32i-cache-asic-45nm)**: 250 MHz, 0.184 mm², DRC 0, LVS match, gate-level simulation passing. See [From FPGA to ASIC](#from-fpga-to-asic-the-cache-in-45-nm).
+
 ## Key Results
 
 | | |
@@ -163,6 +165,30 @@ Synthesized out-of-context and placed and routed in **Vivado 2023.2** on `xc7z01
 
 - Register the tag-compare result, or use synchronous-read arrays so the data array maps to block RAM. This frees about 2,400 LUTs and shortens the critical path, at the cost of one extra cycle on a hit.
 - Extend to a 2-way or 4-way set-associative cache with LRU replacement.
+- Done in the ASIC version: integration with a RISC-V core ([riscv32i-cache-asic-45nm](https://github.com/Ajeeth93/riscv32i-cache-asic-45nm)). Next there: the data array as an SRAM macro.
+
+---
+
+## From FPGA to ASIC: the cache in 45 nm
+
+The same RTL, with three small changes, is the data cache of the RV32I + cache chip in **[riscv32i-cache-asic-45nm](https://github.com/Ajeeth93/riscv32i-cache-asic-45nm)**:
+
+- **1 KiB, 64 lines.** `TAGLSB` 14 → 10, with a derived `LINES` parameter so the index width follows: tag [31:10], index [9:4].
+- **Valid bits are reset.** An FPGA loads `initial` values; a chip does not.
+- **Constructs RTL Compiler accepts:** `typedef struct` → `typedef struct packed`, `'{0, 0}` → `'0`.
+
+The testbench in this repository runs unchanged against the 1 KiB version: 14/14 checks pass (750 refills, 412 write-backs in the random test). In the chip the cache sits behind the core's memory stage and stalls the pipeline on a miss.
+
+| | FPGA (this repository) | ASIC (riscv32i-cache-asic-45nm) |
+|---|---|---|
+| Size | 16 KiB, 1,024 lines | 1 KiB, 64 lines |
+| Technology | Zynq-7000, Vivado 2023.2 | gpdk045 / gsclib045 (45 nm), Cadence RTL Compiler + Encounter |
+| Storage | distributed LUT-RAM (2,368 LUTs) | flip-flops: 9,728 bits, 82 % of the chip's cell area |
+| Clock | 100 MHz | **250 MHz**, timing with crosstalk at slow and fast corners |
+| Verified by | RTL simulation | RTL simulation with the core, and gate-level simulation with SDF delays |
+| On the core's eviction stress test | | 192 hits, 257 misses, 128 write-backs, CPI 2.99 |
+
+The [possible improvements](#possible-improvements) below carried over: synchronous-read arrays are the first step of the chip's [roadmap](https://github.com/Ajeeth93/riscv32i-cache-asic-45nm/blob/main/docs/roadmap.md), where the 64 × 128 data array becomes an SRAM macro with word write enables.
 
 ---
 
